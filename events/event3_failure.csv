@@ -1,0 +1,4 @@
+customer_id,name,email,age,signup_date
+C201,  liam neeson ,LIAM@EXAMPLE.COM,52,2024-08-01
+C202,emma stone,EMMA.STONE@EXAMPLE.COM,35,14/08/2024
+C203,  noah   centineo ,NOAH@EXAMPLE.COM,28,08/22/2024

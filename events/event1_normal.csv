@@ -1,0 +1,6 @@
+customer_id,name,email,age,signup_date
+  C001  ,  alice   SMITH ,ALICE.SMITH@Example.COM  , 29 ,2024-01-15
+C002,bob   johnson,BOB.J@COMPANY.ORG,45,25/03/2024
+C003,  charlie  oneill  ,Charlie.ONeill@Mail.Net,0,07/19/2024
+C004,diana prince,DIANA@THEMYSCIRA.IO,120,2023-12-01
+C005,  eva   green ,EVA.GREEN@TEST.CO.UK,34,02/04/2024

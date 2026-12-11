@@ -1,0 +1,9 @@
+customer_id,name,email,age,signup_date
+C101,  john doe ,JOHN@EXAMPLE.COM,31,2024-05-10
+C102,   ,valid@example.com,28,2024-05-11
+C103,jane roe,not-an-email,22,15/06/2024
+C104,mark twain,mark@example.com,abc,2024-06-20
+C105,lucy liu,lucy@example.com,40,2024-02-30
+C101,john duplicate,john.dup@example.com,35,2024-07-01
+C106,  sarah connor ,SARAH@SKYNET.NET,38,11/28/2024
+,,bad@@email,150,99/99/2024

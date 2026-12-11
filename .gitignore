@@ -1,0 +1,17 @@
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Workflow runtime artifacts
+output/*.csv
+logs/*.log
+dead_letter/*.json
+dead_letter/*.csv
+processed.json
+
+# Environments
+.venv/
+venv/
+.env
