@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSV Cleanup Workflow - Live Demo</title>
+<style>
+:root{--bg:#f4f7f7;--card:#fff;--ink:#0b2a35;--mut:#64748b;--teal:#0f766e;--tint:#eaf3f2;--red:#dc2626;--green:#16a34a;--amber:#f59e0b;--line:#d8e3e3}
+@media (prefers-color-scheme:dark){:root{--bg:#0b2a35;--card:#12384a;--ink:#f1f7f7;--mut:#9fb3bd;--teal:#2dd4bf;--tint:#1f4e5a;--line:#2a5565}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.45}
+.wrap{max-width:980px;margin:0 auto;padding:24px 16px 48px}
+h1{font-family:Cambria,Georgia,serif;font-size:28px;margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+h2{font-size:16px;margin:0 0 10px}
+label{font-size:14px}
+select,textarea,button{font:inherit}
+select{padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+textarea{width:100%;min-height:150px;margin-top:10px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-family:Consolas,"Courier New",monospace;font-size:13px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+button{padding:8px 16px;border-radius:8px;border:1px solid var(--teal);background:var(--teal);color:#fff;cursor:pointer;font-weight:600}
+button.ghost{background:transparent;color:var(--teal)}
+button.warn{background:var(--red);border-color:var(--red)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.stats{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:12px}
+.stat{background:var(--tint);border-radius:10px;padding:10px 16px;min-width:110px}
+.stat b{display:block;font-size:26px;color:var(--teal)}
+.stat span{font-size:13px;color:var(--mut)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{background:var(--tint)}
+td.reason{white-space:normal;color:var(--red)}
+pre{margin:0;padding:12px;border-radius:8px;background:#0b2a35;color:#e6f1f1;font-size:12.5px;max-height:280px;overflow:auto;white-space:pre-wrap}
+.note{font-size:13px;color:var(--mut)}
+.hide{display:none}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:700}
+.tag.ok{background:#dcfce7;color:#166534}.tag.bad{background:#fee2e2;color:#991b1b}.tag.dup{background:#fef3c7;color:#92400e}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>CSV Cleanup Workflow</h1>
+<p class="sub">AUTO-047 live demo. Trigger, validation, normalization, human approval, mock CRM with retries, dead-letter, duplicate handling and a log. Browser version of the Python prototype. All data stays in your browser and no real system is called.</p>
+
+<div class="card">
+<h2>1. Trigger: choose or paste a CSV event</h2>
+<div class="row">
+<label>Sample event <select id="sample">
+<option value="event1">Event 1: normal messy rows</option>
+<option value="event2">Event 2: valid and invalid mix</option>
+<option value="event3">Event 3: for failure test</option>
+<option value="custom">Custom (paste below)</option>
+</select></label>
+<label><input type="checkbox" id="fail"> Simulate CRM failure</label>
+<button id="run">Run workflow</button>
+<button class="ghost" id="reset">Reset history and log</button>
+</div>
+<textarea id="csv" spellcheck="false" aria-label="CSV input"></textarea>
+<p class="note">Columns: customer_id, name, email, age, signup_date.</p>
+</div>
+
+<div class="card hide" id="resultCard">
+<h2>2. Validation and normalization</h2>
+<div class="stats" id="stats"></div>
+<h2>Clean rows</h2>
+<div class="scroll" id="cleanTbl"></div>
+<h2 style="margin-top:14px">Rejected rows</h2>
+<div class="scroll" id="rejTbl"></div>
+</div>
+
+<div class="card hide" id="approveCard">
+<h2>3. Human approval</h2>
+<p id="approveMsg"></p>
+<div class="row"><button id="yes">Approve send (y)</button><button class="warn" id="no">Abort (n)</button></div>
+</div>
+
+<div class="card hide" id="dlCard">
+<h2>Dead-letter batch</h2>
+<pre id="dl"></pre>
+<p class="note">Run again with "Simulate CRM failure" unchecked to recover this event.</p>
+</div>
+
+<div class="card">
+<h2>Workflow log</h2>
+<pre id="log">Waiting for a trigger...</pre>
+</div>
+</div>
+
+<script>
+const SAMPLES={
+event1:`customer_id,name,email,age,signup_date
+C001,  sandeep r  ,SANDEEP@GMAIL.COM,21,11/12/2026
+C002,PRIYA SHARMA,Priya@Mail.com,25,2026-12-01
+C003,ravi kumar,RAVI@MAIL.COM ,30,07/19/2026
+C004,  anita   rao,anita.rao@Mail.com,28,25/03/2026
+C005,KIRAN M,Kiran@Example.com,35,2026-01-15`,
+event2:`customer_id,name,email,age,signup_date
+C101,Ravi Kumar,ravi@mail.com,30,2026-11-05
+C102,,anita@mail.com,28,2026-10-10
+C103,Meera Nair,meera-at-mail.com,26,2026-09-09
+C104,Arjun Rao,arjun@mail.com,abc,2026-08-08
+C105,Divya S,divya@mail.com,31,2024-02-30
+C101,Ravi Kumar,ravi@mail.com,30,2026-11-05
+C106,Neha Iyer,NEHA@MAIL.COM,27,03/04/2026
+,,not-an-email,abc,31/02/2026`,
+event3:`customer_id,name,email,age,signup_date
+C201,asha menon,ASHA@MAIL.COM,29,2026-07-01
+C202,ROHIT DAS,rohit@mail.com,33,15/08/2026
+C203,sana khan,Sana@Mail.com,24,2026-09-30`
+};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let processed={};let pending=null;let logLines=[];
+try{processed=JSON.parse(localStorage.getItem('csv_processed')||'{}')}catch(e){processed={}}
+function save(){try{localStorage.setItem('csv_processed',JSON.stringify(processed))}catch(e){}}
+function log(level,msg){const t=new Date().toISOString().replace('T',' ').slice(0,19);logLines.push(t+' | '+level.padEnd(7)+' | '+msg);$('log').textContent=logLines.join('\n');$('log').scrollTop=1e9}
+function setSample(){const v=$('sample').value;if(v!=='custom')$('csv').value=SAMPLES[v]}
+$('sample').addEventListener('change',setSample);setSample();
+$('csv').addEventListener('input',()=>{$('sample').value='custom'});
+
+function parseCSV(text){const rows=[];let row=[],cur='',q=false;text=text.replace(/\r/g,'');
+for(let i=0;i<text.length;i++){const c=text[i];
+if(q){if(c==='"'){if(text[i+1]==='"'){cur+='"';i++}else q=false}else cur+=c}
+else if(c==='"')q=true;else if(c===','){row.push(cur);cur=''}else if(c==='\n'){row.push(cur);rows.push(row);row=[];cur=''}else cur+=c}
+if(cur!==''||row.length){row.push(cur);rows.push(row)}
+return rows.filter(r=>r.some(x=>x.trim()!==''))}
+
+function validDate(y,m,d){const dt=new Date(Date.UTC(y,m-1,d));return dt.getUTCFullYear()===y&&dt.getUTCMonth()===m-1&&dt.getUTCDate()===d}
+function parseDate(s){let m;
+if(m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/)){const[y,mo,d]=[+m[1],+m[2],+m[3]];return validDate(y,mo,d)?`${m[1]}-${m[2]}-${m[3]}`:null}
+if(m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)){const a=+m[1],b=+m[2],y=+m[3];
+const f=(yy,mm,dd)=>`${yy}-${String(mm).padStart(2,'0')}-${String(dd).padStart(2,'0')}`;
+if(validDate(y,b,a))return f(y,b,a);
+if(validDate(y,a,b))return f(y,a,b)}
+return null}
+const title=s=>s.trim().split(/\s+/).filter(Boolean).map(w=>w[0].toUpperCase()+w.slice(1).toLowerCase()).join(' ');
+
+function validate(rows){const hdr=rows[0].map(h=>h.trim().toLowerCase());
+const need=['customer_id','name','email','age','signup_date'];
+const miss=need.filter(n=>!hdr.includes(n));if(miss.length)return{error:'Missing column(s): '+miss.join(', ')};
+const idx=n=>hdr.indexOf(n);const seen=new Set();const clean=[],rej=[];
+rows.slice(1).forEach((r,i)=>{const g=n=>(r[idx(n)]||'').trim();
+const id=g('customer_id'),name=g('name'),email=g('email'),age=g('age'),date=g('signup_date');const why=[];
+if(!id)why.push('customer_id is required');else if(seen.has(id))why.push('duplicate customer_id');
+if(id)seen.add(id);
+if(!name)why.push('name is required');
+if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))why.push('invalid email');
+let ageN=null;if(/^[+-]?\d+$/.test(age)){ageN=parseInt(age,10);if(ageN<0||ageN>120){why.push('age must be 0-120');ageN=null}}else why.push('age must be an integer');
+const nd=parseDate(date);if(!nd)why.push('invalid signup_date');
+if(why.length)rej.push({row:i+2,customer_id:id,name:name,email:email,age:age,signup_date:date,reason:why.join('; ')});
+else clean.push({customer_id:id,name:title(name),email:email.toLowerCase(),age:ageN,signup_date:nd})});
+return{clean,rej,total:rows.length-1}}
+
+function table(cols,data){if(!data.length)return '<p class="note">None</p>';
+return '<table><thead><tr>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+
+data.map(r=>'<tr>'+cols.map(c=>'<td'+(c==='reason'?' class="reason"':'')+'>'+esc(r[c])+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+
+async function sha(text){const b=new TextEncoder().encode(text);
+if(window.crypto&&crypto.subtle){const h=await crypto.subtle.digest('SHA-256',b);return[...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+let h=0;for(const x of b)h=(h*31+x)>>>0;return'fallback-'+h.toString(16)}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const show=(id,on)=>$(id).classList.toggle('hide',!on);
+
+$('run').addEventListener('click',async()=>{
+show('approveCard',false);show('dlCard',false);pending=null;
+const text=$('csv').value;const sim=$('fail').checked;
+log('INFO','Trigger received: simulate_failure='+sim);
+const rows=parseCSV(text);
+if(rows.length<2){log('ERROR','Input has no data rows');show('resultCard',false);return}
+const hash=await sha(text.replace(/\r/g,'').trim());const prev=processed[hash];
+if(prev&&(prev.status==='sent'||(prev.status==='dead_lettered'&&sim))){
+log('WARNING','duplicate event ignored (hash: '+hash.slice(0,12)+'..., status: '+prev.status+')');
+$('resultCard').classList.remove('hide');
+$('stats').innerHTML='<span class="tag dup">Duplicate event ignored</span>';
+$('cleanTbl').innerHTML='';$('rejTbl').innerHTML='';return}
+let recovering=false;
+if(prev&&prev.status==='dead_lettered'&&!sim){recovering=true;log('INFO','Reprocessing dead-lettered event (hash: '+hash.slice(0,12)+'...)')}
+const v=validate(rows);
+if(v.error){log('ERROR',v.error);show('resultCard',false);return}
+log('INFO','Validation results: total='+v.total+', valid='+v.clean.length+', rejected='+v.rej.length);
+v.rej.forEach(r=>log('INFO','Rejected row '+r.row+': '+r.reason));
+show('resultCard',true);
+$('stats').innerHTML=`<div class="stat"><b>${v.total}</b><span>Total rows</span></div><div class="stat"><b style="color:var(--green)">${v.clean.length}</b><span>Valid</span></div><div class="stat"><b style="color:var(--red)">${v.rej.length}</b><span>Rejected</span></div>`;
+$('cleanTbl').innerHTML=table(['customer_id','name','email','age','signup_date'],v.clean);
+$('rejTbl').innerHTML=table(['row','customer_id','name','email','age','signup_date','reason'],v.rej);
+if(!v.clean.length){log('INFO','No valid rows to send');return}
+pending={hash,clean:v.clean,sim,recovering};
+$('approveMsg').textContent=`${v.clean.length} valid row(s) ready. ${v.rej.length} rejected. Approve sending the valid rows to the mock CRM?`;
+show('approveCard',true)});
+
+$('no').addEventListener('click',()=>{if(!pending)return;log('INFO','Approval denied by operator. Aborted, event not marked processed.');pending=null;show('approveCard',false)});
+$('yes').addEventListener('click',async()=>{
+if(!pending)return;const p=pending;pending=null;show('approveCard',false);$('yes').disabled=true;
+log('INFO','Approval granted by operator. Starting mock CRM connector...');
+const max=4;let ok=false;
+for(let a=1;a<=max;a++){
+if(!p.sim){ok=true;log('INFO','Mock CRM connector delivered '+p.clean.length+' valid row(s) on attempt '+a+'/'+max+'.');break}
+if(a===1)log('WARNING','Mock CRM connector failed on attempt 1/'+max+' (simulated outage).');
+if(a<max){log('WARNING','retry '+a+'/3 after 0.50s delay');await sleep(500)}}
+if(ok){processed[p.hash]={status:'sent',recovered_from_dead_letter:p.recovering};if(p.recovering)log('INFO','Dead-letter recovery succeeded.');}
+else{log('ERROR','Mock CRM delivery failed after 3 retries. Moving batch to dead_letter/.');
+processed[p.hash]={status:'dead_lettered'};
+$('dl').textContent=JSON.stringify({source:'browser-demo',failed_at:new Date().toISOString(),error:'simulated CRM outage',retries:3,rows:p.clean},null,2);show('dlCard',true)}
+save();$('yes').disabled=false});
+
+$('reset').addEventListener('click',()=>{processed={};save();logLines=[];$('log').textContent='History and log cleared.';show('resultCard',false);show('approveCard',false);show('dlCard',false);pending=null});
+</script>
+</body>
+</html>
